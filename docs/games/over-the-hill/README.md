@@ -49,9 +49,13 @@ Workstation notes: interactive `cp` is aliased to `cp -i` and `rm` moves to the 
 3. Intercept reliable data **only** via the vtable swap on `OverlandNetworkRunner`'s
    `OnReliableDataReceived` slot (§Fusion), installed **3 s after
    `OverlandNetworkRunner.IsLocalPlayerSpawned`** becomes true, once.
-4. **Forward only keys with `int0` 1 or 2 to the game's handler.** It throws
-   `ArgumentOutOfRangeException` on any other key, which kills the process inside a native detour.
-   Forward everything only when chained onto another mod's detour.
+4. **Forward every key to the game's handler except other mods' tags** (`int0` = four printable
+   ASCII characters, `IsModTag`). The game throws `ArgumentOutOfRangeException` on a key it doesn't
+   know, which kills the process inside a native detour. **Never allow-list the game's keys**: the
+   2026-11-30 update added `ClientRoomCodeMessage` (3), and a detour that forwarded only 1 and 2 got
+   every joining player kicked ~10 s after spawning. The game's keys are `ReliableDataMessageType`
+   (1 RuntimePlayerMessage, 2 RoomCodeMessage, 3 ClientRoomCodeMessage). Forward everything when
+   chained onto another mod's detour.
 5. **Send custom packets only to peers known to run the mod** (apart from one Hello). Vanilla
    peers throw and log on unknown keys.
 6. `runner.SimulationTime`, `IsLocalPlayerSpawned` and similar throw while loading. Wrap them in try/catch.
@@ -133,7 +137,7 @@ adapt `Settings`/`Mod` references and `Describe()`.
 - Hello once to everyone; afterwards only to peers we've heard from.
 - CrashGuard stage `net` covers the first 90 s after hooking.
 - Chaining (load order independent): own key → handle. Else if `_chained` → forward all.
-  Else forward only `int0` 1/2.
+  Else forward everything except mod tags (`IsModTag`).
 
 ## Registry (keep up to date: one row per mod)
 
@@ -154,6 +158,7 @@ menu key only works without the settings hub; new mods should still have one.
 
 | Date | Repo/version | What happened | Lesson |
 | --- | --- | --- | --- |
+| 2026-11-30 | all networked mods (fuel 0.3.0, tire 0.8.0, WombatGD 0.6.0) | After the game update a joining player (host or client side, Windows or Mac/CrossOver) was kicked ~10 s after spawning; vanilla fine. The first-hooked detour forwarded only keys 1/2 and dropped the new key 3 (`ClientRoomCodeMessage`), so the host never verified the room code (`KickPlayersWithoutRoomCode`) | rule 4: forward everything but mod tags; diff the type dump after each game update |
 | 2026-11-20 | oth-tire-damage 0.6.1 | Low tire pressure worked for the host but not for a client: the client's grip writes read back locally, yet the host runs every car's physics with authority | per-car physics changes go to the host too, rule 9 |
 | 2026-11-19 | oth-tire-damage 0.6.0 | Low tire pressure gave +27 % grip on snow (logged, read back) yet climbs felt the same; halving loose-ground `Drag` fixed it (SP) | log the physics inputs before tuning feel; ground drag is shared, rule 8 |
 | 2026-11-11 | oth-wombatgd 0.5.3 | Confirmed working in MP as client after smoke rework | cloning stock exhaust + `Emit` is safe |
